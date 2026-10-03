@@ -41,6 +41,18 @@ export function createTestDb(): Db & { raw: DatabaseSync } {
   return {
     raw,
     prepare: (sql: string) => new Statement(raw, sql),
-    batch: async (statements: Statement[]) => Promise.all(statements.map((s) => s.run())),
+    // D1 の batch と同じく、1 つのトランザクションで実行し、失敗したらすべて戻す。
+    batch: async (statements: Statement[]) => {
+      raw.exec("BEGIN");
+      try {
+        const results = [];
+        for (const s of statements) results.push(await s.run());
+        raw.exec("COMMIT");
+        return results;
+      } catch (error) {
+        raw.exec("ROLLBACK");
+        throw error;
+      }
+    },
   } as unknown as Db & { raw: DatabaseSync };
 }

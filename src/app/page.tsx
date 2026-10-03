@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/server/session";
 import LogoutButton from "./logout-button";
 
@@ -11,7 +12,11 @@ export default async function Home() {
       <p className="text-lg">
         <span className="font-bold">{user.displayName}</span> さん、こんにちは
       </p>
-      {user.role === "admin" && <p className="text-sm text-gray-500">管理者としてログイン中</p>}
+      {user.role === "admin" && (
+        <Link href="/admin/invites" className="text-sm text-brand-dark underline">
+          招待リンクを管理する
+        </Link>
+      )}
       <LogoutButton />
     </main>
   );
