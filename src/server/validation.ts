@@ -32,3 +32,10 @@ export function validateEmoji(emoji: string): string | null {
   }
   return null;
 }
+
+export function validateMessageBody(body: string): string | null {
+  const len = length(body.trim());
+  if (len < 1) return "メッセージを入力してください";
+  if (len > 2000) return "メッセージは 2000 文字までです";
+  return null;
+}
