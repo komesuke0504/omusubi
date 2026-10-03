@@ -23,5 +23,12 @@
 		// Enable image optimization
 		// see https://opennext.js.org/cloudflare/howtos/image
 		"binding": "IMAGES"
-	}
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "omusubi",
+			"database_id": "b0027337-709e-4877-84d9-ebbec295b237"
+		}
+	]
 }
