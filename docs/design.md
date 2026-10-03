@@ -61,7 +61,7 @@ ID は時系列で並ぶ ULID（文字列）を使う。日時は UNIX ミリ秒
 ```sql
 CREATE TABLE users (
   id            TEXT PRIMARY KEY,
-  login_id      TEXT NOT NULL UNIQUE,          -- 小文字英数字と _、3〜20 文字
+  login_id      TEXT NOT NULL UNIQUE,          -- 小文字英数字と _ -、3〜20 文字
   password_hash TEXT NOT NULL,                 -- PBKDF2-SHA256（salt と反復回数を含む文字列）
   display_name  TEXT NOT NULL,                 -- 1〜20 文字
   emoji         TEXT NOT NULL,                 -- 絵文字 1 文字
@@ -222,7 +222,7 @@ type ServerEvent =
 
 | 項目 | 制限 |
 |---|---|
-| ユーザー ID | 小文字英数字と `_`、3〜20 文字、重複不可 |
+| ユーザー ID | 小文字英数字と `_` `-`、3〜20 文字、重複不可 |
 | パスワード | 8〜128 文字 |
 | 表示名 | 1〜20 文字（前後の空白は除く） |
 | 絵文字アイコン | 絵文字 1 文字（書記素 1 つ） |

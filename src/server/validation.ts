@@ -7,8 +7,8 @@ function length(text: string): number {
 }
 
 export function validateLoginId(loginId: string): string | null {
-  if (!/^[a-z0-9_]{3,20}$/.test(loginId)) {
-    return "ユーザー ID は小文字の英数字と _ で、3〜20 文字にしてください";
+  if (!/^[a-z0-9_-]{3,20}$/.test(loginId)) {
+    return "ユーザー ID は小文字の英数字と _ - で、3〜20 文字にしてください";
   }
   return null;
 }

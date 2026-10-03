@@ -67,11 +67,11 @@ export default function SignupForm({ token }: { token: string }) {
           placeholder="例: hanako"
           autoComplete="username"
           autoCapitalize="none"
-          pattern="[a-z0-9_]{3,20}"
+          pattern="[a-z0-9_\-]{3,20}"
           required
           className={inputClass}
         />
-        <span className="text-xs text-gray-500">ログインに使います。小文字の英数字と _ で 3〜20 文字</span>
+        <span className="text-xs text-gray-500">ログインに使います。小文字の英数字と _ - で 3〜20 文字</span>
       </label>
 
       <label className="flex flex-col gap-1">

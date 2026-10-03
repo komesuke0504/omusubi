@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import { validateDisplayName, validateEmoji, validateLoginId, validatePassword } from "./validation";
 
 describe("入力の制限", () => {
-  it("ユーザー ID は小文字英数字と _ の 3〜20 文字", () => {
+  it("ユーザー ID は小文字英数字と _ - の 3〜20 文字", () => {
     expect(validateLoginId("komesuke_01")).toBeNull();
+    expect(validateLoginId("kome-suke")).toBeNull();
     expect(validateLoginId("ab")).not.toBeNull();
     expect(validateLoginId("a".repeat(21))).not.toBeNull();
     expect(validateLoginId("Komesuke")).not.toBeNull();
-    expect(validateLoginId("kome-suke")).not.toBeNull();
+    expect(validateLoginId("kome.suke")).not.toBeNull();
   });
 
   it("パスワードは 8〜128 文字", () => {
