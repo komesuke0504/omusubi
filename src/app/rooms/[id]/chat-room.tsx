@@ -204,9 +204,10 @@ export default function ChatRoom({ room, me, initialMessages, initialHasMore }: 
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
-                // Enter で送信、Shift + Enter で改行。
+                // PC は Enter で送信、Shift + Enter で改行。スマホは LINE と同じく Enter で改行し、送信はボタンで行う。
                 // 日本語の変換を確定する Enter では送らない（Safari は isComposing が false になるので keyCode も見る）
                 if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (window.matchMedia("(pointer: coarse)").matches) return;
                 e.preventDefault();
                 send();
               }}
