@@ -25,3 +25,4 @@ npm run dev                  # http://localhost:3000
 | `npm run deploy` | Cloudflare にデプロイ |
 | `npm run db:migrate:remote` | 本番の D1 にマイグレーションを適用 |
 | `npm run create-admin -- … --remote` | 本番の D1 に管理者を作成 |
+| `npm run generate-vapid` | 通知（Web Push）の鍵を作る。秘密鍵はコミットせず、ローカルは `.dev.vars`、本番は `wrangler secret put VAPID_PRIVATE_KEY` |

@@ -274,8 +274,11 @@ function insertMessage(db: Db, message: Omit<Message, "sender">) {
   ];
 }
 
+/** 通知の文面に使うトークの情報。 */
+export type RoomLabel = { type: "direct" | "group"; name: string };
+
 export type SendResult =
-  | { ok: true; message: Message; memberIds: string[] }
+  | { ok: true; message: Message; memberIds: string[]; room: RoomLabel }
   | { ok: false; reason: "not_found" | "read_only" }
   | { ok: false; reason: "invalid_input"; message: string };
 
@@ -299,7 +302,7 @@ export async function sendMessage(db: Db, roomId: string, userId: string, body: 
     sender: { displayName: sender.displayName, emoji: sender.emoji },
   };
   await db.batch(insertMessage(db, message));
-  return { ok: true, message, memberIds: room.members.map((m) => m.id) };
+  return { ok: true, message, memberIds: room.members.map((m) => m.id), room: { type: room.type, name: room.name } };
 }
 
 // ---- グループ ----
@@ -335,7 +338,7 @@ function systemMessage(roomId: string, actor: Person, body: string, now: number)
 }
 
 export type GroupChangeResult =
-  | { ok: true; roomId: string; message: Message; memberIds: string[] }
+  | { ok: true; roomId: string; message: Message; memberIds: string[]; room: RoomLabel }
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "invalid_input"; message: string };
 
@@ -369,7 +372,13 @@ export async function createGroup(
     ),
     ...insertMessage(db, message),
   ]);
-  return { ok: true, roomId, message, memberIds: [me.id, ...others.map((o) => o.id)] };
+  return {
+    ok: true,
+    roomId,
+    message,
+    memberIds: [me.id, ...others.map((o) => o.id)],
+    room: { type: "group", name: groupName },
+  };
 }
 
 /** グループに招待する（承認なしで即参加）。すでに参加中の人は無視する。退出した人は再参加になる。 */
@@ -403,7 +412,13 @@ export async function inviteToGroup(
     ),
     ...insertMessage(db, message),
   ]);
-  return { ok: true, roomId, message, memberIds: [...current, ...added.map((u) => u.id)] };
+  return {
+    ok: true,
+    roomId,
+    message,
+    memberIds: [...current, ...added.map((u) => u.id)],
+    room: { type: "group", name: room.name },
+  };
 }
 
 /** グループから退出する。お知らせは残ったメンバーに届く。 */
@@ -417,5 +432,5 @@ export async function leaveGroup(db: Db, roomId: string, userId: string, now = D
     db.prepare("UPDATE room_members SET left_at = ? WHERE room_id = ? AND user_id = ?").bind(now, roomId, userId),
     ...insertMessage(db, message),
   ]);
-  return { ok: true, roomId, message, memberIds: room.members.map((m) => m.id) };
+  return { ok: true, roomId, message, memberIds: room.members.map((m) => m.id), room: { type: "group", name: room.name } };
 }

@@ -1,4 +1,4 @@
-import { publish } from "@/server/realtime";
+import { deliverMessage } from "@/server/realtime";
 import { listMessages, sendMessage } from "@/server/rooms";
 import { jsonError, withUser } from "@/server/session";
 
@@ -29,7 +29,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/rooms/[id]/
           return jsonError(400, "invalid_input", result.message);
       }
     }
-    await publish(result.memberIds, { type: "message.created", message: result.message });
+    await deliverMessage(result);
     return Response.json({ message: result.message }, { status: 201 });
   });
 }

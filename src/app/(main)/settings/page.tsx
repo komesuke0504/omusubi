@@ -1,12 +1,15 @@
 import Link from "next/link";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import Avatar from "@/components/avatar";
 import PageHeader from "@/components/page-header";
 import { requireUser } from "@/server/session";
 import LogoutButton from "./logout-button";
+import NotificationSettings from "./notification-settings";
 
 // プロフィールとパスワードの変更は後のステップで追加する。
 export default async function SettingsPage() {
   const user = await requireUser();
+  const { env } = await getCloudflareContext({ async: true });
 
   return (
     <>
@@ -16,8 +19,9 @@ export default async function SettingsPage() {
         <p className="text-lg font-bold">{user.displayName}</p>
         <p className="text-sm text-gray-500">ID: {user.loginId}</p>
       </div>
+      <NotificationSettings vapidPublicKey={env.VAPID_PUBLIC_KEY ?? ""} />
       {user.role === "admin" && (
-        <ul className="border-y border-gray-100">
+        <ul className="mt-4 border-y border-gray-100">
           <li>
             <Link href="/admin/invites" className="flex items-center justify-between px-4 py-3 active:bg-gray-50">
               招待リンクの管理

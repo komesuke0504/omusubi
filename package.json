@@ -14,7 +14,8 @@
     "create-admin": "node --no-warnings scripts/create-admin.mts",
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply omusubi --local",
-    "db:migrate:remote": "wrangler d1 migrations apply omusubi --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply omusubi --remote",
+    "generate-vapid": "node --no-warnings scripts/generate-vapid.mts"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.20.8",

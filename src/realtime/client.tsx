@@ -4,7 +4,7 @@
 
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { PING, PONG, type ServerEvent } from "./events";
+import { PING, PONG, type ClientMessage, type ServerEvent } from "./events";
 
 /** 接続できた（再接続を含む）ときにも通知する。各画面はここで取りこぼしを取り直す。 */
 export type RealtimeEvent = ServerEvent | { type: "connected" };
@@ -18,23 +18,40 @@ type RealtimeContextValue = {
   /** WebSocket がつながっているか。つながっていない間、画面は定期取得で補う。 */
   connected: boolean;
   subscribe: (listener: Listener) => () => void;
+  /** 今画面に表示しているトーク。このトークの新着は通知しないよう Hub に伝える。 */
+  setViewing: (roomId: string | null) => void;
 };
 
 const RealtimeContext = createContext<RealtimeContextValue>({
   connected: false,
   subscribe: () => () => {},
+  setViewing: () => {},
 });
 
 export function RealtimeProvider({ enabled, children }: { enabled: boolean; children: React.ReactNode }) {
   const router = useRouter();
   const [connected, setConnected] = useState(false);
   const listeners = useRef(new Set<Listener>());
-  const [value] = useState(() => ({
-    subscribe(listener: Listener) {
-      listeners.current.add(listener);
-      return () => listeners.current.delete(listener);
-    },
-  }));
+  const socket = useRef<WebSocket | null>(null);
+  const viewing = useRef<string | null>(null);
+  const [value] = useState(() => {
+    const sendViewing = () => {
+      const message: ClientMessage = { type: "view", roomId: viewing.current };
+      if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));
+    };
+    return {
+      sendViewing,
+      subscribe(listener: Listener) {
+        listeners.current.add(listener);
+        return () => listeners.current.delete(listener);
+      },
+      setViewing(roomId: string | null) {
+        if (viewing.current === roomId) return;
+        viewing.current = roomId;
+        sendViewing();
+      },
+    };
+  });
 
   useEffect(() => {
     if (!enabled) return;
@@ -58,21 +75,23 @@ export function RealtimeProvider({ enabled, children }: { enabled: boolean; chil
     function connect() {
       if (stopped || ws) return;
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-      const socket = new WebSocket(`${protocol}//${location.host}/api/ws`);
-      ws = socket;
+      const current = new WebSocket(`${protocol}//${location.host}/api/ws`);
+      ws = current;
 
-      socket.onopen = () => {
+      current.onopen = () => {
         retryDelay = 1000;
+        socket.current = current;
+        value.sendViewing();
         setConnected(true);
         emit({ type: "connected" });
         // 応答がなければ切れたとみなして張り直す（スマホのスリープ復帰などで黙って切れることがある）
         pingTimer = setInterval(() => {
-          socket.send(PING);
-          pongTimer = setTimeout(() => socket.close(), PONG_TIMEOUT);
+          current.send(PING);
+          pongTimer = setTimeout(() => current.close(), PONG_TIMEOUT);
         }, PING_INTERVAL);
       };
 
-      socket.onmessage = (message) => {
+      current.onmessage = (message) => {
         if (message.data === PONG) {
           clearTimeout(pongTimer);
           return;
@@ -88,10 +107,11 @@ export function RealtimeProvider({ enabled, children }: { enabled: boolean; chil
         emit(event);
       };
 
-      socket.onclose = () => {
+      current.onclose = () => {
         clearInterval(pingTimer);
         clearTimeout(pongTimer);
-        if (ws === socket) ws = null;
+        if (ws === current) ws = null;
+        if (socket.current === current) socket.current = null;
         setConnected(false);
         scheduleReconnect();
       };
@@ -117,11 +137,27 @@ export function RealtimeProvider({ enabled, children }: { enabled: boolean; chil
       ws?.close();
       setConnected(false);
     };
-  }, [enabled, router]);
+  }, [enabled, router, value]);
 
   return (
-    <RealtimeContext.Provider value={{ connected, subscribe: value.subscribe }}>{children}</RealtimeContext.Provider>
+    <RealtimeContext.Provider value={{ connected, subscribe: value.subscribe, setViewing: value.setViewing }}>
+      {children}
+    </RealtimeContext.Provider>
   );
+}
+
+/** 今表示しているトークを Hub に伝える。画面が隠れている間・離れたあとは「なし」にする。 */
+export function useViewingRoom(roomId: string) {
+  const { setViewing } = useContext(RealtimeContext);
+  useEffect(() => {
+    const update = () => setViewing(document.visibilityState === "visible" ? roomId : null);
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      document.removeEventListener("visibilitychange", update);
+      setViewing(null);
+    };
+  }, [roomId, setViewing]);
 }
 
 /** イベントを購読する。listener は毎回新しい関数でもよい。 */

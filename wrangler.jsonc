@@ -24,6 +24,12 @@
 		// see https://opennext.js.org/cloudflare/howtos/image
 		"binding": "IMAGES"
 	},
+	// スマホなどへの通知（Web Push）。秘密鍵 VAPID_PRIVATE_KEY は `wrangler secret put` で登録する。
+	// ローカルでは .dev.vars の値が使われる。鍵は `npm run generate-vapid` で作る。
+	"vars": {
+		"VAPID_PUBLIC_KEY": "",
+		"VAPID_SUBJECT": "https://omusubi.komesuke-apps.workers.dev"
+	},
 	// リアルタイム配信の Durable Object（src/realtime/hub.ts）
 	"durable_objects": {
 		"bindings": [{ "name": "HUB", "class_name": "Hub" }]

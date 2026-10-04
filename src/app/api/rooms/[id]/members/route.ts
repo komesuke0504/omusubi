@@ -1,4 +1,4 @@
-import { publishGroupChange } from "@/server/realtime";
+import { deliverGroupChange } from "@/server/realtime";
 import { inviteToGroup } from "@/server/rooms";
 import { jsonError, withUser } from "@/server/session";
 
@@ -14,7 +14,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/rooms/[id]/
         ? jsonError(400, "invalid_input", result.message)
         : jsonError(404, "not_found", "グループが見つかりません");
     }
-    await publishGroupChange(result);
+    await deliverGroupChange(result, { push: true });
     return new Response(null, { status: 204 });
   });
 }

@@ -226,7 +226,21 @@ type ServerEvent =
 - 接続を保つため、ブラウザは 25 秒ごとに `ping` を送る。10 秒以内に `pong` が返らなければ切れたとみなして張り直す。`pong` は Hub を起こさずに自動で返す。
 - つながっていない間は、トーク画面は 3 秒ごと、トーク一覧は 10 秒ごとに定期取得で補う（`next dev` では Durable Object を使えないため、常にこちらで動く）。
 
-## 7. 入力の制限
+## 7. 通知（Web Push）
+
+- 新着メッセージ（グループの作成・招待のお知らせを含む）を、トークの参加者の端末に通知する。送った本人と、そのトークを今画面に開いている人には送らない。
+- 「画面に開いている」は、ブラウザが WebSocket で Hub に `{ type: "view", roomId }` を送って伝える。画面が隠れたり離れたりしたら `roomId: null` を送る。
+- 通知の本文は RFC 8291（aes128gcm）で暗号化し、RFC 8292（VAPID）で送信者を証明する。Web Crypto だけで実装している（`src/server/webpush.ts`）。
+- 購読は `push_subscriptions` テーブルに端末ごとに保存する（`migrations/0003`）。通知サービスが 404 / 410 を返したら、その購読を消す。ログアウトするときは、その端末の購読を先に消す。
+- 鍵: 公開鍵 `VAPID_PUBLIC_KEY` と連絡先 `VAPID_SUBJECT` は `wrangler.jsonc` の vars、秘密鍵 `VAPID_PRIVATE_KEY` は Cloudflare のシークレットに置く。ローカルは `.dev.vars`。鍵は `npm run generate-vapid` で作る。
+- PWA: `src/app/manifest.ts` と `public/sw.js`（通知の表示とタップ時の画面遷移）。iPhone はホーム画面に追加したときだけ通知を受け取れる。
+
+| メソッド | パス | 内容 |
+|---|---|---|
+| POST | `/api/push/subscriptions` | この端末で通知を受け取る（ブラウザの PushSubscription） |
+| DELETE | `/api/push/subscriptions` | `{ endpoint }` の通知をやめる |
+
+## 8. 入力の制限
 
 | 項目 | 制限 |
 |---|---|
@@ -238,7 +252,7 @@ type ServerEvent =
 | グループの人数 | 50 人まで |
 | メッセージ | 1〜2000 文字（前後の空白は除く） |
 
-## 8. その他の方針
+## 9. その他の方針
 
 | 項目 | 方針 |
 |---|---|
@@ -248,7 +262,7 @@ type ServerEvent =
 | 利用規約・プライバシーポリシー | 身内向けのため作らない |
 | テスト | API と認証まわりは自動テストを書き、画面は手動で確認する |
 
-## 9. 無料プランの範囲の確認
+## 10. 無料プランの範囲の確認
 
 家族規模の利用（50 人が 1 日 1,000 件のメッセージを送る想定）で見積もる。
 
@@ -262,7 +276,7 @@ type ServerEvent =
 
 正確な無料枠は実装前に Cloudflare の最新の料金ページで確認する。
 
-## 10. 実装の進め方
+## 11. 実装の進め方
 
 1. プロジェクト作成（Next.js ＋ OpenNext ＋ Wrangler）、D1 のスキーマ作成、`workers.dev` へのデプロイ確認
 2. 認証（ログイン、セッション、最初の管理者の作成）

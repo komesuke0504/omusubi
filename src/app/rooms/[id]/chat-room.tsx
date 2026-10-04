@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import Avatar from "@/components/avatar";
 import PageHeader from "@/components/page-header";
 import { dayKey, formatSeparator, formatTime } from "@/lib/format";
-import { useRealtime } from "@/realtime/client";
+import { useRealtime, useViewingRoom } from "@/realtime/client";
 import type { Message, RoomDetail } from "@/server/rooms";
 
 /** リアルタイム配信につながっていない間は、この間隔で新着を取りにいく。 */
@@ -92,6 +92,7 @@ export default function ChatRoom({ room, me, initialMessages, initialHasMore }: 
 
   // 新着はリアルタイム配信で受け取る
   const router = useRouter();
+  useViewingRoom(room.id);
   const { connected } = useRealtime((event) => {
     if (event.type === "message.created" && event.message.roomId === room.id) receive([event.message]);
     // メンバーの増減など。ヘッダーの人数を取り直す

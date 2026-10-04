@@ -3,7 +3,10 @@
 // （cloudflare:workers は Workers の実行環境にしかない）。
 
 import { DurableObject } from "cloudflare:workers";
-import { PING, PONG, type ServerEvent } from "./events";
+import { PING, PONG, type ClientMessage, type ServerEvent } from "./events";
+
+/** 接続ごとに覚えておく情報（Hibernation から復帰しても残る）。 */
+type Attachment = { viewingRoomId: string | null };
 
 export const USER_HEADER = "X-Omusubi-User";
 
@@ -44,6 +47,26 @@ export class Hub extends DurableObject<CloudflareEnv> {
   async disconnect(userId: string): Promise<void> {
     await this.notify([userId], { type: "session.revoked" });
     for (const ws of this.ctx.getWebSockets(userId)) ws.close(4001, "session revoked");
+  }
+
+  /** 指定したユーザーのうち、そのトークを今画面に表示している人。 */
+  async viewers(roomId: string, userIds: string[]): Promise<string[]> {
+    return [...new Set(userIds)].filter((userId) =>
+      this.ctx.getWebSockets(userId).some((ws) => (ws.deserializeAttachment() as Attachment | null)?.viewingRoomId === roomId),
+    );
+  }
+
+  async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer): Promise<void> {
+    if (typeof data !== "string") return;
+    let message: ClientMessage;
+    try {
+      message = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if (message.type === "view") {
+      ws.serializeAttachment({ viewingRoomId: typeof message.roomId === "string" ? message.roomId : null } satisfies Attachment);
+    }
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
