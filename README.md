@@ -21,7 +21,7 @@ npm run dev                  # http://localhost:3000
 |---|---|
 | `npm test` | 自動テスト |
 | `npm run lint` | Lint |
-| `npm run preview` | Cloudflare Workers と同じ環境でローカル実行 |
+| `npm run preview` | Cloudflare Workers と同じ環境でローカル実行（リアルタイム配信を試すときはこちら。`npm run dev` では定期取得で動く） |
 | `npm run deploy` | Cloudflare にデプロイ |
 | `npm run db:migrate:remote` | 本番の D1 にマイグレーションを適用 |
 | `npm run create-admin -- … --remote` | 本番の D1 に管理者を作成 |

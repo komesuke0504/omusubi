@@ -4,10 +4,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import Avatar from "@/components/avatar";
 import PageHeader from "@/components/page-header";
 import { dayKey, formatSeparator, formatTime } from "@/lib/format";
+import { useRealtime } from "@/realtime/client";
 import type { Message, RoomDetail } from "@/server/rooms";
 
-/** リアルタイム配信を入れるまでのつなぎとして、この間隔で新着を取りにいく。 */
-const POLL_INTERVAL = 3000;
+/** リアルタイム配信につながっていない間は、この間隔で新着を取りにいく。 */
+const FALLBACK_POLL_INTERVAL = 3000;
 /** 下端からこの距離以内にいれば、新着が来たときに自動で下までスクロールする。 */
 const STICK_TO_BOTTOM = 120;
 
@@ -65,27 +66,46 @@ export default function ChatRoom({ room, me, initialMessages, initialHasMore }: 
     scrollMode.current = null;
   }, [messages]);
 
-  // 新着の取得
+  const receive = useCallback(
+    (incoming: Message[]) => {
+      if (incoming.length === 0) return;
+      if (isNearBottom()) scrollMode.current = "bottom";
+      merge(incoming);
+    },
+    [merge],
+  );
+
+  // 最後に持っているメッセージより後を取り直す（再接続時・画面に戻ったとき・未接続時の定期取得）
   const lastId = messages.at(-1)?.id;
+  const lastIdRef = useRef(lastId);
+  useLayoutEffect(() => {
+    lastIdRef.current = lastId;
+  }, [lastId]);
+  const fetchNewer = useCallback(async () => {
+    const query = lastIdRef.current ? `?after=${lastIdRef.current}` : "";
+    const res = await fetch(`/api/rooms/${room.id}/messages${query}`).catch(() => null);
+    if (!res?.ok) return;
+    receive(((await res.json()) as { messages: Message[] }).messages);
+  }, [room.id, receive]);
+
+  // 新着はリアルタイム配信で受け取る
+  const { connected } = useRealtime((event) => {
+    if (event.type === "message.created" && event.message.roomId === room.id) receive([event.message]);
+    if (event.type === "connected") fetchNewer();
+  });
+
   useEffect(() => {
-    async function poll() {
-      if (document.visibilityState !== "visible") return;
-      const query = lastId ? `?after=${lastId}` : "";
-      const res = await fetch(`/api/rooms/${room.id}/messages${query}`).catch(() => null);
-      if (!res?.ok) return;
-      const data = (await res.json()) as { messages: Message[] };
-      if (data.messages.length > 0) {
-        if (isNearBottom()) scrollMode.current = "bottom";
-        merge(data.messages);
-      }
-    }
-    const timer = setInterval(poll, POLL_INTERVAL);
-    document.addEventListener("visibilitychange", poll);
+    const onVisible = () => document.visibilityState === "visible" && fetchNewer();
+    document.addEventListener("visibilitychange", onVisible);
+    // つながっていない間だけ定期的に取りにいく
+    const timer = connected
+      ? undefined
+      : setInterval(() => document.visibilityState === "visible" && fetchNewer(), FALLBACK_POLL_INTERVAL);
     return () => {
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", poll);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [room.id, lastId, merge]);
+  }, [connected, fetchNewer]);
 
   // 一番上まで来たら過去分を読み込む
   const firstId = messages[0]?.id;

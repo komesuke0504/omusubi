@@ -1,6 +1,6 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"main": ".open-next/worker.js",
+	"main": "worker.ts",
 	"name": "omusubi",
 	"compatibility_date": "2026-10-02",
 	"compatibility_flags": [
@@ -24,6 +24,11 @@
 		// see https://opennext.js.org/cloudflare/howtos/image
 		"binding": "IMAGES"
 	},
+	// リアルタイム配信の Durable Object（src/realtime/hub.ts）
+	"durable_objects": {
+		"bindings": [{ "name": "HUB", "class_name": "Hub" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
 	"d1_databases": [
 		{
 			"binding": "DB",

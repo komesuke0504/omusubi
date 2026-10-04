@@ -27,6 +27,8 @@ type UserRow = {
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 
+/** セッショントークンを入れる Cookie の名前。 */
+export const SESSION_COOKIE = "omusubi_session";
 export const SESSION_TTL = 30 * DAY;
 /** 残り期限がこれより短くなったら延長する（毎回書き込まないため）。 */
 const SESSION_EXTEND_THRESHOLD = 29 * DAY;

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import AutoRefresh from "@/components/auto-refresh";
+import LiveRefresh from "@/components/live-refresh";
 import Avatar from "@/components/avatar";
 import PageHeader from "@/components/page-header";
 import { formatListTime } from "@/lib/format";
@@ -13,7 +13,7 @@ export default async function TalkListPage() {
   return (
     <>
       <PageHeader title="トーク" />
-      <AutoRefresh intervalMs={10_000} />
+      <LiveRefresh fallbackIntervalMs={10_000} />
       {rooms.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-sm text-gray-500">
           <p>まだトークはありません</p>

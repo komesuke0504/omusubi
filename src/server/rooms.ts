@@ -248,7 +248,7 @@ export async function listMessages(
 }
 
 export type SendResult =
-  | { ok: true; message: Message }
+  | { ok: true; message: Message; memberIds: string[] }
   | { ok: false; reason: "not_found" | "read_only" }
   | { ok: false; reason: "invalid_input"; message: string };
 
@@ -272,5 +272,6 @@ export async function sendMessage(db: Db, roomId: string, userId: string, body: 
   return {
     ok: true,
     message: { id, roomId, userId, body: text, createdAt: now, sender: { displayName: sender.displayName, emoji: sender.emoji } },
+    memberIds: room.members.map((m) => m.id),
   };
 }

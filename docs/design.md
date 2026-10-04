@@ -201,7 +201,8 @@ CREATE INDEX idx_messages_room ON messages(room_id, id);
 
 ## 6. リアルタイム配信（WebSocket）
 
-- 接続先は `GET /api/ws`。Worker がセッション Cookie を確認し、ユーザー ID を付けて Hub に接続を引き渡す。
+- 接続先は `GET /api/ws`。Worker の入口（`worker.ts`）が、Next.js より先にこのパスだけを処理する（Next.js の Route Handler では WebSocket を受け付けられないため）。Origin とセッション Cookie を確認し、ユーザー ID を付けて Hub に接続を引き渡す。
+- Hub の実装は `src/realtime/hub.ts`、ブラウザ側の接続管理は `src/realtime/client.tsx`。
 - Hub は「ユーザー ID → 接続」の対応を保持する。各ユーザーがどのトークに参加しているかは、イベント通知時に Worker から受け取る（Hub は D1 を参照しない）。
 
 ### サーバーからクライアントへのイベント
@@ -217,6 +218,8 @@ type ServerEvent =
 
 - 切断されたら、1 秒から最大 30 秒まで間隔を延ばしながら再接続する。
 - 再接続したら、トーク一覧を取り直し、開いているトークは `?after=<最後に受け取ったメッセージ ID>` で差分を取得する。
+- 接続を保つため、ブラウザは 25 秒ごとに `ping` を送る。10 秒以内に `pong` が返らなければ切れたとみなして張り直す。`pong` は Hub を起こさずに自動で返す。
+- つながっていない間は、トーク画面は 3 秒ごと、トーク一覧は 10 秒ごとに定期取得で補う（`next dev` では Durable Object を使えないため、常にこちらで動く）。
 
 ## 7. 入力の制限
 

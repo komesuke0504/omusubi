@@ -4,9 +4,9 @@ import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { getSession, type Db, type User } from "./auth";
+import { getSession, SESSION_COOKIE, type Db, type User } from "./auth";
 
-export const SESSION_COOKIE = "omusubi_session";
+export { SESSION_COOKIE };
 
 export async function getDb(): Promise<Db> {
   const { env } = await getCloudflareContext({ async: true });
