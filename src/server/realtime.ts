@@ -3,6 +3,7 @@
 import "server-only";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import type { ServerEvent } from "@/realtime/events";
+import type { Message } from "./rooms";
 
 /**
  * ユーザーにイベントを配信する。配信の完了は待たずにレスポンスを返す。
@@ -18,4 +19,10 @@ export async function publish(userIds: string[], event: ServerEvent): Promise<vo
   } catch (error) {
     console.error("publish failed", error);
   }
+}
+
+/** グループの作成・招待・退出を、関係するメンバーに知らせる（お知らせメッセージと一覧の更新）。 */
+export async function publishGroupChange(change: { roomId: string; message: Message; memberIds: string[] }) {
+  await publish(change.memberIds, { type: "message.created", message: change.message });
+  await publish(change.memberIds, { type: "room.updated", roomId: change.roomId });
 }

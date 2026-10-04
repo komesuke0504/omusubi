@@ -51,6 +51,7 @@ LINE に近い見た目にする。
 | 自分のメッセージ | 右寄せ、緑の吹き出し |
 | 相手のメッセージ | 左寄せ、白の吹き出し（トーク画面の背景は薄いグレー）。左に絵文字アイコン、グループでは表示名も出す |
 | 送信時刻 | 吹き出しの横に小さく表示する |
+| 入力 | Enter で送信、Shift + Enter で改行。日本語の変換を確定する Enter では送信しない。送信ボタンを押してもキーボードを閉じない |
 | ナビゲーション | 画面下部のタブ（トーク / 友だち / 設定） |
 | アプリアイコン | `design/icon/omusubi-icon.svg`（緑の背景に、点の目だけで左横を見ているおにぎり）。favicon とホーム画面用アイコンに使う |
 
@@ -127,7 +128,8 @@ CREATE TABLE messages (
   room_id    TEXT NOT NULL REFERENCES rooms(id),
   user_id    TEXT NOT NULL REFERENCES users(id),
   body       TEXT NOT NULL,                    -- 1〜2000 文字
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  kind       TEXT NOT NULL DEFAULT 'text'      -- 'text' | 'system'（参加・退出などのお知らせ）。0002 で追加
 );
 CREATE INDEX idx_messages_room ON messages(room_id, id);
 ```
@@ -136,6 +138,9 @@ CREATE INDEX idx_messages_room ON messages(room_id, id);
 
 - **1対1 トーク**は `direct_key` で 2 人につき 1 つに限定する。最初のメッセージ送信時ではなく、友だち一覧から開いた時点で作成する。
 - **グループの退出**は `left_at` を入れるだけで、行は消さない。退出中のメンバーにはメッセージの閲覧・送信を許可しない。
+- **途中から参加した人**には、参加した後（`joined_at` 以降）のメッセージだけを見せる（LINE と同じ）。退出後に再び招待された場合は、再参加の日時から。
+- グループの作成・招待・退出のときは、「〇〇さんが△△さんを招待しました」などのお知らせ（`kind = 'system'`）をトークに残し、トークの中央に小さく表示する。
+- グループの人数は自分を含めて 2〜50 人。
 - **アカウントの削除**は `status = 'deleted'` にする論理削除とする。過去のメッセージは残し、送信者は「退会したユーザー」と表示する。`login_id` は再利用できるよう `deleted:<id>` に置き換える。セッションも削除する。
 - **アカウントの停止**ではセッションを削除し、Hub に接続中であれば切断する。
 - 停止・削除されたユーザーとの **1対1 トーク**は閲覧のみ可能で、送信はできない。

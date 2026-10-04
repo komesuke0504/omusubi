@@ -39,3 +39,9 @@ export function validateMessageBody(body: string): string | null {
   if (len > 2000) return "メッセージは 2000 文字までです";
   return null;
 }
+
+export function validateGroupName(name: string): string | null {
+  const len = length(name.trim());
+  if (len < 1 || len > 30) return "グループ名は 1〜30 文字にしてください";
+  return null;
+}

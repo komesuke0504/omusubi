@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Avatar from "@/components/avatar";
 import PageHeader from "@/components/page-header";
@@ -89,8 +91,11 @@ export default function ChatRoom({ room, me, initialMessages, initialHasMore }: 
   }, [room.id, receive]);
 
   // 新着はリアルタイム配信で受け取る
+  const router = useRouter();
   const { connected } = useRealtime((event) => {
     if (event.type === "message.created" && event.message.roomId === room.id) receive([event.message]);
+    // メンバーの増減など。ヘッダーの人数を取り直す
+    if (event.type === "room.updated" && event.roomId === room.id) router.refresh();
     if (event.type === "connected") fetchNewer();
   });
 
@@ -132,6 +137,8 @@ export default function ChatRoom({ room, me, initialMessages, initialHasMore }: 
   }, [room.id, firstId, hasMore, loadingOlder, merge]);
 
   async function send() {
+    // スマホで送信ボタンを押してもキーボードを閉じない
+    inputRef.current?.focus();
     const body = text.trim();
     if (!body || sending) return;
     setSending(true);
@@ -170,6 +177,13 @@ export default function ChatRoom({ room, me, initialMessages, initialHasMore }: 
           </>
         }
         backHref="/"
+        action={
+          room.type === "group" && (
+            <Link href={`/rooms/${room.id}/info`} className="px-1 text-sm font-bold text-brand-dark">
+              メンバー
+            </Link>
+          )
+        }
       />
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto bg-[#f2f4f5] px-3 py-2">
@@ -190,11 +204,11 @@ export default function ChatRoom({ room, me, initialMessages, initialHasMore }: 
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
-                // PC では Ctrl / ⌘ + Enter で送信。Enter だけなら改行。
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  send();
-                }
+                // Enter で送信、Shift + Enter で改行。
+                // 日本語の変換を確定する Enter では送らない（Safari は isComposing が false になるので keyCode も見る）
+                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                send();
               }}
               rows={1}
               placeholder="メッセージを入力"
@@ -203,6 +217,8 @@ export default function ChatRoom({ room, me, initialMessages, initialHasMore }: 
             />
             <button
               onClick={send}
+              // ボタンにフォーカスが移ると入力欄が外れてキーボードが閉じるので、フォーカスを移さない
+              onMouseDown={(e) => e.preventDefault()}
               disabled={!text.trim() || sending}
               className="h-10 shrink-0 rounded-full bg-brand px-4 font-bold text-white disabled:opacity-40"
             >
@@ -227,7 +243,7 @@ function MessageList({ messages, me, showNames }: { messages: Message[]; me: str
         const newDay = !prev || dayKey(prev.createdAt) !== dayKey(message.createdAt);
         const mine = message.userId === me;
         // 同じ人が続けて送ったときは、アイコンと名前を最初の 1 回だけ出す
-        const firstOfRun = newDay || prev.userId !== message.userId;
+        const firstOfRun = newDay || prev.userId !== message.userId || prev.kind === "system";
 
         return (
           <li key={message.id}>
@@ -238,24 +254,30 @@ function MessageList({ messages, me, showNames }: { messages: Message[]; me: str
                 </span>
               </p>
             )}
-            <div className={`flex gap-2 ${firstOfRun ? "mt-3" : "mt-1"} ${mine ? "justify-end" : ""}`}>
-              {!mine && (firstOfRun ? <Avatar emoji={message.sender.emoji} size={36} className="bg-white" /> : <span className="w-9 shrink-0" />)}
-              <div className={`flex min-w-0 flex-col ${mine ? "items-end" : "items-start"}`}>
-                {!mine && showNames && firstOfRun && (
-                  <p className="mb-0.5 text-xs text-gray-600">{message.sender.displayName}</p>
-                )}
-                <div className={`flex items-end gap-1 ${mine ? "flex-row-reverse" : ""}`}>
-                  <p
-                    className={`max-w-[75vw] rounded-2xl px-3 py-2 break-words whitespace-pre-wrap sm:max-w-sm ${
-                      mine ? "bg-brand text-white" : "bg-white text-gray-900"
-                    }`}
-                  >
-                    {message.body}
-                  </p>
-                  <time className="shrink-0 text-[10px] text-gray-400">{formatTime(message.createdAt)}</time>
+            {message.kind === "system" ? (
+              <p className="my-3 px-6 text-center">
+                <span className="inline-block rounded-2xl bg-black/10 px-3 py-1 text-xs text-gray-600">{message.body}</span>
+              </p>
+            ) : (
+              <div className={`flex gap-2 ${firstOfRun ? "mt-3" : "mt-1"} ${mine ? "justify-end" : ""}`}>
+                {!mine && (firstOfRun ? <Avatar emoji={message.sender.emoji} size={36} className="bg-white" /> : <span className="w-9 shrink-0" />)}
+                <div className={`flex min-w-0 flex-col ${mine ? "items-end" : "items-start"}`}>
+                  {!mine && showNames && firstOfRun && (
+                    <p className="mb-0.5 text-xs text-gray-600">{message.sender.displayName}</p>
+                  )}
+                  <div className={`flex items-end gap-1 ${mine ? "flex-row-reverse" : ""}`}>
+                    <p
+                      className={`max-w-[75vw] rounded-2xl px-3 py-2 break-words whitespace-pre-wrap sm:max-w-sm ${
+                        mine ? "bg-brand text-white" : "bg-white text-gray-900"
+                      }`}
+                    >
+                      {message.body}
+                    </p>
+                    <time className="shrink-0 text-[10px] text-gray-400">{formatTime(message.createdAt)}</time>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </li>
         );
       })}

@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ulid } from "./crypto";
 import {
+  createGroup,
   DELETED_USER_NAME,
   getRoom,
+  inviteToGroup,
+  leaveGroup,
   listFriends,
   listMessages,
   listRooms,
+  MAX_GROUP_MEMBERS,
   MESSAGE_PAGE_SIZE,
   openDirectRoom,
   sendMessage,
@@ -146,5 +150,88 @@ describe("listRooms", () => {
 
     await sendMessage(db, withTaro, hanako, "おそよう", NOW + 3);
     expect((await listRooms(db, hanako))[0]).toMatchObject({ name: "たろう", lastMessage: { body: "おそよう", createdAt: NOW + 3 } });
+  });
+});
+
+describe("グループ", () => {
+  async function group(name = "家族", members = [taro]) {
+    const result = await createGroup(db, hanako, name, members, NOW);
+    if (!result.ok) throw new Error("create failed");
+    return result.roomId;
+  }
+
+  it("作成すると、作成者と選んだメンバーが参加し、お知らせが残る", async () => {
+    const result = await createGroup(db, hanako, " 家族 ", [taro, taro, hanako], NOW);
+    expect(result).toMatchObject({ ok: true, memberIds: [hanako, taro] });
+    if (!result.ok) return;
+    expect(result.message).toMatchObject({ kind: "system", body: "はなこさんがグループ「家族」を作成し、たろうさんを招待しました" });
+
+    const room = await getRoom(db, result.roomId, taro);
+    expect(room).toMatchObject({ type: "group", name: "家族", emoji: "👥", canSend: true });
+    expect(room?.members.map((m) => m.displayName)).toEqual(["はなこ", "たろう"]);
+    expect((await listRooms(db, taro))[0]).toMatchObject({ name: "家族", memberCount: 2, lastMessage: { body: result.message.body } });
+  });
+
+  it("名前・メンバーが不正なら作れない", async () => {
+    const stopped = (db.raw.prepare("SELECT id FROM users WHERE login_id = 'stopped'").get() as { id: string }).id;
+    expect(await createGroup(db, hanako, "  ", [taro], NOW)).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(await createGroup(db, hanako, "あ".repeat(31), [taro], NOW)).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(await createGroup(db, hanako, "家族", [], NOW)).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(await createGroup(db, hanako, "家族", [stopped, "unknown"], NOW)).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM rooms").get()).toEqual({ n: 0 });
+  });
+
+  it(`${MAX_GROUP_MEMBERS} 人を超えるグループは作れない`, async () => {
+    const many = Array.from({ length: MAX_GROUP_MEMBERS }, (_, i) => addUser(`user${i}`, `ユーザー${i}`, "🐸"));
+    expect(await createGroup(db, hanako, "大人数", many, NOW)).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect((await createGroup(db, hanako, "大人数", many.slice(1), NOW)).ok).toBe(true);
+  });
+
+  it("メンバーは誰でも招待でき、招待された人は参加後のメッセージだけ見える", async () => {
+    const roomId = await group();
+    await sendMessage(db, roomId, hanako, "じろうには内緒", NOW + 1);
+
+    const invited = await inviteToGroup(db, roomId, taro, [jiro, hanako], NOW + 2);
+    expect(invited).toMatchObject({ ok: true, message: { body: "たろうさんがじろうさんを招待しました" } });
+    if (!invited.ok) return;
+    expect(invited.memberIds.sort()).toEqual([hanako, taro, jiro].sort());
+
+    await sendMessage(db, roomId, jiro, "よろしく", NOW + 3);
+    const seenByJiro = (await listMessages(db, roomId, jiro))!.messages.map((m) => m.body);
+    expect(seenByJiro).toEqual(["たろうさんがじろうさんを招待しました", "よろしく"]);
+    expect((await listMessages(db, roomId, hanako))!.messages).toHaveLength(4);
+  });
+
+  it("参加中の人だけを招待しても何も起きない", async () => {
+    const roomId = await group();
+    expect(await inviteToGroup(db, roomId, hanako, [taro], NOW)).toMatchObject({ ok: false, reason: "invalid_input" });
+  });
+
+  it("退出すると読めなくなり、一覧から消え、残ったメンバーにお知らせが届く", async () => {
+    const roomId = await group("家族", [taro, jiro]);
+    const left = await leaveGroup(db, roomId, taro, NOW + 1);
+    expect(left).toMatchObject({ ok: true, message: { kind: "system", body: "たろうさんが退出しました" } });
+
+    expect(await getRoom(db, roomId, taro)).toBeNull();
+    expect(await listMessages(db, roomId, taro)).toBeNull();
+    expect(await sendMessage(db, roomId, taro, "まだいる？", NOW + 2)).toEqual({ ok: false, reason: "not_found" });
+    expect(await listRooms(db, taro)).toEqual([]);
+    expect((await getRoom(db, roomId, hanako))?.members.map((m) => m.displayName)).toEqual(["はなこ", "じろう"]);
+  });
+
+  it("退出した人を再び招待すると、再参加後のメッセージだけ見える", async () => {
+    const roomId = await group();
+    await leaveGroup(db, roomId, taro, NOW + 1);
+    await sendMessage(db, roomId, hanako, "いない間の話", NOW + 2);
+    expect((await inviteToGroup(db, roomId, hanako, [taro], NOW + 3)).ok).toBe(true);
+
+    const seen = (await listMessages(db, roomId, taro))!.messages.map((m) => m.body);
+    expect(seen).toEqual(["はなこさんがたろうさんを招待しました"]);
+  });
+
+  it("1対1 トークには招待・退出できない", async () => {
+    const roomId = await open(hanako, taro);
+    expect(await inviteToGroup(db, roomId, hanako, [jiro], NOW)).toEqual({ ok: false, reason: "not_found" });
+    expect(await leaveGroup(db, roomId, hanako, NOW)).toEqual({ ok: false, reason: "not_found" });
   });
 });

@@ -12,7 +12,14 @@ export default async function TalkListPage() {
 
   return (
     <>
-      <PageHeader title="トーク" />
+      <PageHeader
+        title="トーク"
+        action={
+          <Link href="/groups/new" className="rounded-full px-2 py-1 text-sm font-bold text-brand-dark active:bg-gray-100">
+            ＋ グループ作成
+          </Link>
+        }
+      />
       <LiveRefresh fallbackIntervalMs={10_000} />
       {rooms.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-sm text-gray-500">

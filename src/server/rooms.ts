@@ -2,10 +2,12 @@
 
 import type { Db } from "./auth";
 import { ulid } from "./crypto";
-import { validateMessageBody } from "./validation";
+import { validateGroupName, validateMessageBody } from "./validation";
 
 export const DELETED_USER_NAME = "退会したユーザー";
 export const MESSAGE_PAGE_SIZE = 50;
+/** グループの人数の上限（自分を含む）。 */
+export const MAX_GROUP_MEMBERS = 50;
 
 type Person = { id: string; displayName: string; emoji: string; active: boolean };
 
@@ -35,6 +37,8 @@ export type Message = {
   id: string;
   roomId: string;
   userId: string;
+  /** text: 通常のメッセージ、system: 参加・退出などのお知らせ（userId はその操作をした人） */
+  kind: "text" | "system";
   body: string;
   createdAt: number;
   sender: { displayName: string; emoji: string };
@@ -100,29 +104,37 @@ export async function openDirectRoom(db: Db, userId: string, partnerId: string, 
   return { ok: true, roomId: created!.id };
 }
 
-async function isMember(db: Db, roomId: string, userId: string): Promise<boolean> {
+/** 参加中なら参加した日時を返す。参加していなければ null。 */
+async function joinedAt(db: Db, roomId: string, userId: string): Promise<number | null> {
   const row = await db
-    .prepare("SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ? AND left_at IS NULL")
+    .prepare("SELECT joined_at FROM room_members WHERE room_id = ? AND user_id = ? AND left_at IS NULL")
     .bind(roomId, userId)
-    .first();
-  return row !== null;
+    .first<{ joined_at: number }>();
+  return row?.joined_at ?? null;
 }
 
-/** 参加中のトーク一覧。1対1 はメッセージがあるものだけ。新しい順。 */
+/**
+ * 参加中のトーク一覧。1対1 はメッセージがあるものだけ。新しい順。
+ * 途中から参加したグループでは、参加より前のメッセージは見えない（LINE と同じ）。
+ */
 export async function listRooms(db: Db, userId: string): Promise<RoomSummary[]> {
   const { results } = await db
     .prepare(
       `SELECT r.id, r.type, r.name, r.created_at, r.last_message_at,
               (SELECT COUNT(*) FROM room_members m WHERE m.room_id = r.id AND m.left_at IS NULL) AS member_count,
-              (SELECT body FROM messages WHERE room_id = r.id ORDER BY id DESC LIMIT 1) AS last_body,
+              (SELECT body FROM messages WHERE room_id = r.id AND created_at >= me.joined_at
+                ORDER BY id DESC LIMIT 1) AS last_body,
+              (SELECT created_at FROM messages WHERE room_id = r.id AND created_at >= me.joined_at
+                ORDER BY id DESC LIMIT 1) AS last_at,
+              me.joined_at,
               p.id AS partner_id, p.display_name AS partner_name, p.emoji AS partner_emoji, p.status AS partner_status
          FROM room_members me
          JOIN rooms r ON r.id = me.room_id
          LEFT JOIN room_members pm ON r.type = 'direct' AND pm.room_id = r.id AND pm.user_id != me.user_id
          LEFT JOIN users p ON p.id = pm.user_id
         WHERE me.user_id = ? AND me.left_at IS NULL
-          AND (r.type = 'group' OR r.last_message_at IS NOT NULL)
-        ORDER BY COALESCE(r.last_message_at, r.created_at) DESC`,
+          AND (r.type = 'group' OR last_at IS NOT NULL)
+        ORDER BY COALESCE(last_at, me.joined_at) DESC`,
     )
     .bind(userId)
     .all<{
@@ -133,6 +145,8 @@ export async function listRooms(db: Db, userId: string): Promise<RoomSummary[]> 
       last_message_at: number | null;
       member_count: number;
       last_body: string | null;
+      last_at: number | null;
+      joined_at: number;
       partner_id: string | null;
       partner_name: string | null;
       partner_emoji: string | null;
@@ -150,15 +164,15 @@ export async function listRooms(db: Db, userId: string): Promise<RoomSummary[]> 
       name: partner?.displayName ?? r.name ?? "",
       emoji: partner?.emoji ?? "👥",
       memberCount: r.member_count,
-      lastMessage: r.last_body !== null && r.last_message_at ? { body: r.last_body, createdAt: r.last_message_at } : null,
-      updatedAt: r.last_message_at ?? r.created_at,
+      lastMessage: r.last_body !== null && r.last_at ? { body: r.last_body, createdAt: r.last_at } : null,
+      updatedAt: r.last_at ?? r.joined_at,
     };
   });
 }
 
 /** トークの情報。参加していなければ null。 */
 export async function getRoom(db: Db, roomId: string, userId: string): Promise<RoomDetail | null> {
-  if (!(await isMember(db, roomId, userId))) return null;
+  if ((await joinedAt(db, roomId, userId)) === null) return null;
 
   const room = await db
     .prepare("SELECT id, type, name FROM rooms WHERE id = ?")
@@ -195,6 +209,7 @@ type MessageRow = {
   id: string;
   room_id: string;
   user_id: string;
+  kind: "text" | "system";
   body: string;
   created_at: number;
   display_name: string;
@@ -208,6 +223,7 @@ function toMessage(row: MessageRow): Message {
     id: row.id,
     roomId: row.room_id,
     userId: row.user_id,
+    kind: row.kind,
     body: row.body,
     createdAt: row.created_at,
     sender: { displayName: sender.displayName, emoji: sender.emoji },
@@ -217,7 +233,7 @@ function toMessage(row: MessageRow): Message {
 const MESSAGE_SELECT = `SELECT m.*, u.display_name, u.emoji, u.status FROM messages m JOIN users u ON u.id = m.user_id`;
 
 /**
- * メッセージを古い順で返す。
+ * メッセージを古い順で返す。参加より前のメッセージは返さない。
  * - 指定なし: 最新の 50 件
  * - before: その ID より前の 50 件（さかのぼり）
  * - after: その ID より後のすべて（再接続時などの差分）
@@ -229,22 +245,33 @@ export async function listMessages(
   userId: string,
   cursor: { before?: string; after?: string } = {},
 ): Promise<{ messages: Message[]; hasMore: boolean } | null> {
-  if (!(await isMember(db, roomId, userId))) return null;
+  const since = await joinedAt(db, roomId, userId);
+  if (since === null) return null;
 
   if (cursor.after) {
     const { results } = await db
-      .prepare(`${MESSAGE_SELECT} WHERE m.room_id = ? AND m.id > ? ORDER BY m.id LIMIT 500`)
-      .bind(roomId, cursor.after)
+      .prepare(`${MESSAGE_SELECT} WHERE m.room_id = ? AND m.created_at >= ? AND m.id > ? ORDER BY m.id LIMIT 500`)
+      .bind(roomId, since, cursor.after)
       .all<MessageRow>();
     return { messages: results.map(toMessage), hasMore: false };
   }
 
   const { results } = await db
-    .prepare(`${MESSAGE_SELECT} WHERE m.room_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT ?`)
-    .bind(roomId, cursor.before ?? "~", MESSAGE_PAGE_SIZE + 1)
+    .prepare(`${MESSAGE_SELECT} WHERE m.room_id = ? AND m.created_at >= ? AND m.id < ? ORDER BY m.id DESC LIMIT ?`)
+    .bind(roomId, since, cursor.before ?? "~", MESSAGE_PAGE_SIZE + 1)
     .all<MessageRow>();
   const hasMore = results.length > MESSAGE_PAGE_SIZE;
   return { messages: results.slice(0, MESSAGE_PAGE_SIZE).reverse().map(toMessage), hasMore };
+}
+
+/** メッセージを保存する文。部屋の最終更新日時も一緒に更新する。 */
+function insertMessage(db: Db, message: Omit<Message, "sender">) {
+  return [
+    db
+      .prepare("INSERT INTO messages (id, room_id, user_id, kind, body, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(message.id, message.roomId, message.userId, message.kind, message.body, message.createdAt),
+    db.prepare("UPDATE rooms SET last_message_at = ? WHERE id = ?").bind(message.createdAt, message.roomId),
+  ];
 }
 
 export type SendResult =
@@ -261,17 +288,134 @@ export async function sendMessage(db: Db, roomId: string, userId: string, body: 
   const error = validateMessageBody(text);
   if (error) return { ok: false, reason: "invalid_input", message: error };
 
-  const id = ulid(now);
+  const sender = room.members.find((m) => m.id === userId)!;
+  const message: Message = {
+    id: ulid(now),
+    roomId,
+    userId,
+    kind: "text",
+    body: text,
+    createdAt: now,
+    sender: { displayName: sender.displayName, emoji: sender.emoji },
+  };
+  await db.batch(insertMessage(db, message));
+  return { ok: true, message, memberIds: room.members.map((m) => m.id) };
+}
+
+// ---- グループ ----
+
+/** 有効なユーザーだけを、重複と自分を除いて返す。 */
+async function activeUsers(db: Db, userIds: string[], exclude: string): Promise<Person[]> {
+  const ids = [...new Set(userIds)].filter((id) => id !== exclude);
+  if (ids.length === 0) return [];
+  const { results } = await db
+    .prepare(
+      `SELECT id, display_name, emoji, status FROM users
+        WHERE status = 'active' AND id IN (${ids.map(() => "?").join(", ")})`,
+    )
+    .bind(...ids)
+    .all<PersonRow>();
+  return results.map(toPerson);
+}
+
+function names(people: Person[]): string {
+  return people.map((p) => `${p.displayName}さん`).join("、");
+}
+
+function systemMessage(roomId: string, actor: Person, body: string, now: number): Message {
+  return {
+    id: ulid(now),
+    roomId,
+    userId: actor.id,
+    kind: "system",
+    body,
+    createdAt: now,
+    sender: { displayName: actor.displayName, emoji: actor.emoji },
+  };
+}
+
+export type GroupChangeResult =
+  | { ok: true; roomId: string; message: Message; memberIds: string[] }
+  | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "invalid_input"; message: string };
+
+export async function createGroup(
+  db: Db,
+  userId: string,
+  name: string,
+  memberIds: string[],
+  now = Date.now(),
+): Promise<GroupChangeResult> {
+  const groupName = name.trim();
+  const nameError = validateGroupName(groupName);
+  if (nameError) return { ok: false, reason: "invalid_input", message: nameError };
+
+  const me = (await activeUsers(db, [userId], ""))[0];
+  if (!me) return { ok: false, reason: "not_found" };
+  const others = await activeUsers(db, memberIds, userId);
+  if (others.length === 0) return { ok: false, reason: "invalid_input", message: "メンバーを 1 人以上選んでください" };
+  if (others.length + 1 > MAX_GROUP_MEMBERS) {
+    return { ok: false, reason: "invalid_input", message: `グループは ${MAX_GROUP_MEMBERS} 人までです` };
+  }
+
+  const roomId = ulid(now);
+  const message = systemMessage(roomId, me, `${me.displayName}さんがグループ「${groupName}」を作成し、${names(others)}を招待しました`, now);
   await db.batch([
     db
-      .prepare("INSERT INTO messages (id, room_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)")
-      .bind(id, roomId, userId, text, now),
-    db.prepare("UPDATE rooms SET last_message_at = ? WHERE id = ?").bind(now, roomId),
+      .prepare("INSERT INTO rooms (id, type, name, created_by, created_at) VALUES (?, 'group', ?, ?, ?)")
+      .bind(roomId, groupName, userId, now),
+    ...[me, ...others].map((u) =>
+      db.prepare("INSERT INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)").bind(roomId, u.id, now),
+    ),
+    ...insertMessage(db, message),
   ]);
-  const sender = room.members.find((m) => m.id === userId)!;
-  return {
-    ok: true,
-    message: { id, roomId, userId, body: text, createdAt: now, sender: { displayName: sender.displayName, emoji: sender.emoji } },
-    memberIds: room.members.map((m) => m.id),
-  };
+  return { ok: true, roomId, message, memberIds: [me.id, ...others.map((o) => o.id)] };
+}
+
+/** グループに招待する（承認なしで即参加）。すでに参加中の人は無視する。退出した人は再参加になる。 */
+export async function inviteToGroup(
+  db: Db,
+  roomId: string,
+  userId: string,
+  userIds: string[],
+  now = Date.now(),
+): Promise<GroupChangeResult> {
+  const room = await getRoom(db, roomId, userId);
+  if (!room || room.type !== "group") return { ok: false, reason: "not_found" };
+
+  const current = new Set(room.members.map((m) => m.id));
+  const added = (await activeUsers(db, userIds, userId)).filter((u) => !current.has(u.id));
+  if (added.length === 0) return { ok: false, reason: "invalid_input", message: "招待するメンバーを選んでください" };
+  if (current.size + added.length > MAX_GROUP_MEMBERS) {
+    return { ok: false, reason: "invalid_input", message: `グループは ${MAX_GROUP_MEMBERS} 人までです` };
+  }
+
+  const me = room.members.find((m) => m.id === userId)!;
+  const message = systemMessage(roomId, me, `${me.displayName}さんが${names(added)}を招待しました`, now);
+  await db.batch([
+    ...added.map((u) =>
+      db
+        .prepare(
+          `INSERT INTO room_members (room_id, user_id, joined_at) VALUES (?, ?, ?)
+           ON CONFLICT (room_id, user_id) DO UPDATE SET joined_at = excluded.joined_at, left_at = NULL`,
+        )
+        .bind(roomId, u.id, now),
+    ),
+    ...insertMessage(db, message),
+  ]);
+  return { ok: true, roomId, message, memberIds: [...current, ...added.map((u) => u.id)] };
+}
+
+/** グループから退出する。お知らせは残ったメンバーに届く。 */
+export async function leaveGroup(db: Db, roomId: string, userId: string, now = Date.now()): Promise<GroupChangeResult> {
+  const room = await getRoom(db, roomId, userId);
+  if (!room || room.type !== "group") return { ok: false, reason: "not_found" };
+
+  const me = room.members.find((m) => m.id === userId)!;
+  const message = systemMessage(roomId, me, `${me.displayName}さんが退出しました`, now);
+  await db.batch([
+    db.prepare("UPDATE room_members SET left_at = ? WHERE room_id = ? AND user_id = ?").bind(now, roomId, userId),
+    ...insertMessage(db, message),
+  ]);
+  return { ok: true, roomId, message, memberIds: room.members.map((m) => m.id) };
 }
