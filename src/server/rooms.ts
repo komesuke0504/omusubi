@@ -185,7 +185,7 @@ export async function getRoom(db: Db, roomId: string, userId: string): Promise<R
       `SELECT u.id, u.display_name, u.emoji, u.status
          FROM room_members m JOIN users u ON u.id = m.user_id
         WHERE m.room_id = ? AND m.left_at IS NULL
-        ORDER BY m.joined_at`,
+        ORDER BY m.joined_at, m.rowid`, // 同時に参加した人は追加した順（グループの作成者が先頭）
     )
     .bind(roomId)
     .all<PersonRow>();
