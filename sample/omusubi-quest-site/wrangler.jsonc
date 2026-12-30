@@ -1,0 +1,7 @@
+{
+	// おむすびクエスト1・2 のゲームサイト。トークアプリ（omusubi）とは別の Worker。
+	"name": "omusubi-quest",
+	"compatibility_date": "2026-10-02",
+	"workers_dev": true,
+	"assets": { "directory": "./public" }
+}
